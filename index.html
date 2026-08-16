@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบลงเวลาทำงาน</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+    body { display: flex; justify-content: center; align-items: center; min-height: 100vh; background-color: #f0fdf4; }
+    
+    .card {
+      background: #fff;
+      padding: 30px 25px;
+      border-radius: 16px;
+      box-shadow: 0 10px 20px rgba(0,0,0,0.05);
+      width: 100%;
+      max-width: 360px;
+      text-align: center;
+    }
+
+    h2 { margin-bottom: 20px; color: #1f2937; }
+
+    input {
+      width: 100%;
+      padding: 14px;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      font-size: 16px;
+      margin-bottom: 20px;
+      outline: none;
+      text-align: center;
+    }
+    input:focus { border-color: #10b981; }
+
+    .grid-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    button {
+      padding: 14px;
+      font-size: 15px;
+      font-weight: bold;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    
+    .btn-in { background: #3b82f6; } /* สีฟ้า */
+    .btn-break { background: #f59e0b; } /* สีส้ม */
+    .btn-return { background: #8b5cf6; } /* สีม่วง */
+    .btn-out { background: #ef4444; } /* สีแดง */
+
+    .alert {
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      display: none; /* ซ่อนไว้ก่อน */
+    }
+    .alert.success { background: #dcfce7; color: #166534; display: block; }
+    .alert.error { background: #fee2e2; color: #991b1b; display: block; }
+    
+    .late-text { color: #dc2626; font-weight: bold; display: block; margin-top: 5px; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>บันทึกเวลาทำงาน</h2>
+    <input type="text" id="empName" placeholder="กรอกชื่อ หรือ รหัสพนักงาน">
+    
+    <div class="grid-btns">
+      <button class="btn-in" onclick="recordTime('เข้างาน')">เข้างาน</button>
+      <button class="btn-break" onclick="recordTime('พักเที่ยง')">พักเที่ยง</button>
+      <button class="btn-return" onclick="recordTime('กลับเข้างาน')">กลับเข้างาน</button>
+      <button class="btn-out" onclick="recordTime('เลิกงาน')">เลิกงาน</button>
+    </div>
+
+    <div id="statusBox" class="alert"></div>
+  </div>
+
+  <script>
+    // === นำ URL Web App ของ Google Sheet มาใส่ตรงนี้ ===
+    const SCRIPT_URL = "https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec";
+
+    async function recordTime(actionType) {
+      const empName = document.getElementById('empName').value.trim();
+      const statusBox = document.getElementById('statusBox');
+      const buttons = document.querySelectorAll('button');
+
+      if (!empName) {
+        statusBox.className = "alert error";
+        statusBox.innerHTML = "⚠️ กรุณากรอกชื่อพนักงานก่อนกดปุ่ม";
+        return;
+      }
+
+      // ปิดปุ่มชั่วคราวและแสดงสถานะโหลด
+      buttons.forEach(btn => btn.disabled = true);
+      statusBox.className = "alert";
+      statusBox.style.display = "block";
+      statusBox.style.background = "#f3f4f6";
+      statusBox.style.color = "#374151";
+      statusBox.innerHTML = "กำลังดึงข้อมูลและบันทึก...";
+
+      const payload = { empName: empName, action: actionType };
+
+      try {
+        // ใช้ text/plain เพื่อเลี่ยงปัญหา CORS ขณะอ่านค่า Response จาก Google Apps Script
+        const response = await fetch(SCRIPT_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+
+        const result = await response.json();
+
+        if (result.status === "error") {
+          // กรณีที่มีข้อมูลซ้ำ (กดซ้ำ)
+          statusBox.className = "alert error";
+          statusBox.innerHTML = `⚠️ ${result.msg}`;
+        } else {
+          // กรณีบันทึกสำเร็จ
+          statusBox.className = "alert success";
+          let successMsg = `✅ บันทึก <b>${result.action}</b> เวลา ${result.time} สำเร็จ`;
+          
+          // ถ้ามาสาย ให้แสดงข้อความแจ้งเตือนสีแดงเพิ่มด้านล่าง
+          if (result.lateMsg && result.lateMsg.includes("สาย")) {
+            successMsg += `<span class="late-text">🚨 ${result.lateMsg}</span>`;
+          } else if (result.lateMsg && result.lateMsg.includes("ตรงเวลา")) {
+            successMsg += `<br><span style="color:#15803d; font-size:12px;">(ตรงเวลา)</span>`;
+          }
+          
+          statusBox.innerHTML = successMsg;
+        }
+
+      } catch (error) {
+        statusBox.className = "alert error";
+        statusBox.innerHTML = "❌ ระบบขัดข้อง ไม่สามารถติดต่อ Google Sheet ได้";
+      } finally {
+        // เปิดให้กดปุ่มได้อีกครั้ง
+        buttons.forEach(btn => btn.disabled = false);
+      }
+    }
+  </script>
+
+</body>
+</html>
